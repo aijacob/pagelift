@@ -1,38 +1,26 @@
+<p align="center">
+  <img src="assets/banner.png" alt="pagelift: find out why your landing page isn't converting. Then fix it." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/aijacob/pagelift/actions/workflows/ci.yml"><img src="https://github.com/aijacob/pagelift/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+  <a href="https://github.com/marketplace/actions/pagelift-cro-audit"><img src="https://img.shields.io/badge/marketplace-pagelift-1E9E57?logo=github" alt="GitHub Marketplace"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1E9E57.svg" alt="license: MIT"></a>
+  <img src="https://img.shields.io/badge/dependencies-0-1E9E57.svg" alt="dependencies: 0">
+  <img src="https://img.shields.io/badge/node-%3E%3D18-101613.svg" alt="node >= 18">
+</p>
+
 # pagelift
-
-**Find out why your landing page isn't converting. Then fix it.**
-
-[![ci](https://github.com/aijacob/pagelift/actions/workflows/ci.yml/badge.svg)](https://github.com/aijacob/pagelift/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-![dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen.svg)
-![node >= 18](https://img.shields.io/badge/node-%3E%3D18-blue.svg)
 
 pagelift is a landing page CRO audit you can run three ways: as a **Claude skill**, as a **CLI**, and as a **GitHub Action**. A zero-dependency detector runs 51 deterministic rules over a URL or HTML file and scores the page out of 100. The skill then does what a linter can't: the five-second test, ad-to-page message match, an objection map, and ready-to-paste rewrites for the headline, CTAs and form.
 
 Built by a marketer who got tired of sending ad spend to pages that leak.
 
-```text
-$ node bin/pagelift.js test/fixtures/weak.html   # from a clone
+<p align="center">
+  <img src="assets/demo.png" alt="pagelift terminal output: 0/100 grade F with findings for missing CTA above the fold, a 9-field form, a generic headline and a missing viewport tag" width="100%">
+</p>
 
-pagelift test/fixtures/weak.html
-0/100  grade F   4 high  14 medium  11 low  20 passed
-H1: Welcome
-CTAs: Submit | Learn more
-
-  HIGH PL-C02  No call to action above the fold · Calls to action
-       First CTA "Submit" appears after about 861 characters. Put it next to the headline.
-  HIGH PL-F01  Form asks for too much · Forms
-       A form has 9 visible fields. Every extra field costs completions; ask only what the first call needs.
-  HIGH PL-H04  Headline is generic · Hero & clarity
-       H1 "Welcome" names the page, not the value. Say what the visitor gets.
-  MED  PL-C03  Weak CTA labels · Calls to action
-       Labels that say nothing about the outcome: "Submit", "Learn more". Use verb + benefit ("Get my free quote").
-  MED  PL-W01  Copy talks about "we" more than "you" · Copy
-       "we/our/us" appears 18 times vs "you/your" 0 times. Rewrite around the visitor's problem.
-  ...
-```
-
-The same command on [`test/fixtures/strong.html`](test/fixtures/strong.html) scores 100/100.
+Real output on [`test/fixtures/weak.html`](test/fixtures/weak.html). The same command on [`test/fixtures/strong.html`](test/fixtures/strong.html) scores 100/100.
 
 ## What it checks
 
@@ -163,3 +151,5 @@ Rules live in [`src/rules.js`](src/rules.js). Each one is a plain function retur
 ## License
 
 MIT © [Athul Iyju Jacob](https://athuliyjujacob.com)
+
+<p align="center"><img src="assets/logo.svg" alt="pagelift logo" width="56"></p>
