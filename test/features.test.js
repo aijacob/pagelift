@@ -140,12 +140,16 @@ test('HTML report escapes page content', () => {
   assert.ok(html.includes('&lt;x&gt;'));
 });
 
-test('markdown includes the fix column', () => {
-  assert.match(toMarkdown([audit(fixture('weak.html'))]), /\| Fix \|/);
+test('markdown includes the fix column and escapes tags', () => {
+  const m = toMarkdown([audit(fixture('weak.html'))]);
+  assert.match(m, /\| Fix \|/);
+  assert.ok(m.includes('&lt;meta name="viewport"'));
 });
 
 // CLI ------------------------------------------------------------------
-const run = (args, opts = {}) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', ...opts });
+// Child runs must not write into the real GitHub job summary when the suite runs in CI.
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GITHUB_')));
+const run = (args, opts = {}) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env: cleanEnv, ...opts });
 
 test('CLI rejects bad arguments with exit 2', () => {
   assert.equal(run(['x.html', '--format', 'pdf']).status, 2);
@@ -179,7 +183,7 @@ test('CLI --baseline with --fail-on-regression', () => {
   const dir = mkdtempSync(join(tmpdir(), 'pagelift-'));
   const strong = new URL('./fixtures/strong.html', import.meta.url).pathname;
   const weak = new URL('./fixtures/weak.html', import.meta.url).pathname;
-  writeFileSync(join(dir, 'base.json'), execFileSync(process.execPath, [BIN, strong, '--json']));
+  writeFileSync(join(dir, 'base.json'), execFileSync(process.execPath, [BIN, strong, '--json'], { env: cleanEnv }));
   assert.equal(run([weak, '--baseline', join(dir, 'base.json'), '--fail-on-regression', '-q']).status, 1);
   assert.equal(run([strong, '--baseline', join(dir, 'base.json'), '--fail-on-regression', '-q']).status, 0);
 });

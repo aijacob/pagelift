@@ -139,7 +139,7 @@ jobs:
   pagelift:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: npm ci && npm run build
       - uses: aijacob/pagelift@v1.1.0
         with:
@@ -149,7 +149,7 @@ jobs:
           min-score: 80
           ignore: PL-M02
           report: pagelift-report.html
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: pagelift-report

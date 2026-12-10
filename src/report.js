@@ -54,7 +54,7 @@ export function toSummaryTable(reports) {
   return out.join('\n');
 }
 
-const md = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const md = (s) => String(s).replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
 export function toMarkdown(reports, { diffs = [] } = {}) {
   const list = Array.isArray(reports) ? reports : [reports];

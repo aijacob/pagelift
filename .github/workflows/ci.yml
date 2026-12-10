@@ -12,8 +12,8 @@ jobs:
       matrix:
         node: [18, 20, 22]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
@@ -21,7 +21,7 @@ jobs:
   action:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Static audit with the action itself
         id: audit
         uses: ./
@@ -33,12 +33,12 @@ jobs:
           report: pagelift.sarif
       - run: echo "score=${{ steps.audit.outputs.score }} grade=${{ steps.audit.outputs.grade }}"
       - name: SARIF is valid JSON
-        run: node -e "const s=require('./pagelift.sarif');if(s.version!=='2.1.0')process.exit(1)"
+        run: node -e "const s=JSON.parse(require('fs').readFileSync('pagelift.sarif','utf8'));if(s.version!=='2.1.0'||!s.runs[0].tool.driver.rules.length)process.exit(1)"
 
   render:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Rendered mobile audit
         id: audit
         uses: ./
@@ -47,7 +47,7 @@ jobs:
           render: 'true'
           min-score: '90'
           report: pagelift-report.html
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: pagelift-report
           path: pagelift-report.html
