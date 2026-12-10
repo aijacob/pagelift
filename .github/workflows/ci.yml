@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audit the strong fixture with the action itself
+        id: audit
+        uses: ./
+        with:
+          targets: test/fixtures/strong.html
+          min-score: '90'
+          ad: Free robotics class for kids in Dubai
+      - run: echo "score=${{ steps.audit.outputs.score }} grade=${{ steps.audit.outputs.grade }}"

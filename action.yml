@@ -1,0 +1,54 @@
+name: pagelift CRO audit
+description: Audit landing pages for conversion problems (hero, CTAs, proof, trust, forms, speed, tracking, ad message match) and fail the build below a score.
+author: Athul Iyju Jacob
+branding:
+  icon: trending-up
+  color: green
+
+inputs:
+  targets:
+    description: Space-separated URLs or HTML file paths to audit (for example "dist/index.html https://example.com/offer").
+    required: true
+  min-score:
+    description: Fail if any page scores below this (0 to 100). 0 never fails.
+    required: false
+    default: '0'
+  fail-on:
+    description: Fail on any finding at this severity or worse. One of "high", "medium", or empty.
+    required: false
+    default: ''
+  ad:
+    description: Ad headline and primary text to check message match against the hero.
+    required: false
+    default: ''
+  ignore:
+    description: Comma-separated rule ids to skip (for example "PL-L01,PL-M02").
+    required: false
+    default: ''
+
+outputs:
+  score:
+    description: Lowest score across all audited pages.
+    value: ${{ steps.pagelift.outputs.score }}
+  grade:
+    description: Grade of the lowest-scoring page.
+    value: ${{ steps.pagelift.outputs.grade }}
+
+runs:
+  using: composite
+  steps:
+    - id: pagelift
+      shell: bash
+      env:
+        PL_TARGETS: ${{ inputs.targets }}
+        PL_MIN: ${{ inputs.min-score }}
+        PL_FAIL_ON: ${{ inputs.fail-on }}
+        PL_AD: ${{ inputs.ad }}
+        PL_IGNORE: ${{ inputs.ignore }}
+      run: |
+        args=(--min-score "$PL_MIN")
+        [ -n "$PL_FAIL_ON" ] && args+=(--fail-on "$PL_FAIL_ON")
+        [ -n "$PL_AD" ] && args+=(--ad "$PL_AD")
+        [ -n "$PL_IGNORE" ] && args+=(--ignore "$PL_IGNORE")
+        read -r -a targets <<< "$PL_TARGETS"
+        node "$GITHUB_ACTION_PATH/bin/pagelift.js" "${targets[@]}" "${args[@]}"
