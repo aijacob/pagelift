@@ -1,5 +1,5 @@
 name: pagelift CRO audit
-description: Audit landing pages for conversion problems (hero, CTAs, proof, trust, forms, speed, tracking, ad message match) and fail the build below a score.
+description: Landing page CRO audit. Scores hero, CTAs, proof, trust, forms, speed and ad message match. Fails CI below a score.
 author: Athul Iyju Jacob
 branding:
   icon: trending-up
