@@ -1,8 +1,11 @@
+import { RULES, CATEGORIES } from './rules.js';
+import { VERSION } from './index.js';
+
 const useColor = process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code) => (s) => (useColor ? `\x1b[${code}m${s}\x1b[0m` : s);
 const c = {
   bold: paint('1'), dim: paint('2'), red: paint('31'), yellow: paint('33'),
-  blue: paint('34'), green: paint('32'), magenta: paint('35'), cyan: paint('36'),
+  blue: paint('34'), green: paint('32'), cyan: paint('36'),
 };
 const SEV = {
   high: { label: 'HIGH', color: c.red },
@@ -11,43 +14,182 @@ const SEV = {
   info: { label: 'INFO', color: c.dim },
 };
 const gradeColor = (g) => ({ A: c.green, B: c.green, C: c.yellow, D: c.yellow, F: c.red }[g] || ((s) => s));
+const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 
-export function toText(r) {
-  const out = [];
-  out.push('');
-  out.push(`${c.bold('pagelift')} ${c.dim(r.target)}`);
+export function toText(r, { fixes = true, diff = null } = {}) {
+  const out = [''];
+  out.push(`${c.bold('pagelift')} ${c.dim(r.target)}${r.status && r.status !== 200 ? c.red(`  HTTP ${r.status}`) : ''}`);
   out.push(`${gradeColor(r.grade)(c.bold(`${r.score}/100  grade ${r.grade}`))}   ${c.red(`${r.summary.high} high`)}  ${c.yellow(`${r.summary.medium} medium`)}  ${c.blue(`${r.summary.low} low`)}  ${c.dim(`${r.summary.passed} passed`)}`);
+  if (diff) {
+    const col = diff.delta > 0 ? c.green : diff.delta < 0 ? c.red : c.dim;
+    out.push(col(`vs baseline: ${diff.scoreBefore} -> ${diff.scoreAfter} (${signed(diff.delta)})  ${diff.fixed.length} fixed  ${diff.added.length} new`));
+  }
   if (r.facts.h1.length) out.push(c.dim(`H1: ${r.facts.h1[0]}`));
   if (r.facts.ctas.length) out.push(c.dim(`CTAs: ${r.facts.ctas.slice(0, 6).join(' | ')}`));
+  if (r.facts.render) out.push(c.dim(`Mobile ${r.facts.render.viewport}: ${r.facts.render.ctasInView.length ? `CTA in first screen (${r.facts.render.ctasInView[0]})` : 'no CTA in first screen'}${r.facts.render.lcpMs ? `, LCP ${(r.facts.render.lcpMs / 1000).toFixed(1)}s` : ''}`));
   out.push('');
+  const newIds = new Set((diff?.added || []).map((f) => f.id));
   for (const f of r.findings) {
     const s = SEV[f.severity];
-    out.push(`  ${s.color(s.label)} ${c.dim(f.id)}  ${c.bold(f.title)} ${c.dim(`· ${r.categories[f.category].label}`)}`);
+    out.push(`  ${s.color(s.label)} ${c.dim(f.id)}  ${c.bold(f.title)} ${c.dim(`· ${r.categories[f.category].label}`)}${newIds.has(f.id) ? c.red(' NEW') : ''}`);
     out.push(`       ${f.detail}`);
+    if (fixes && f.fix) out.push(`       ${c.green('Fix:')} ${f.fix}`);
   }
+  if (diff?.fixed.length) out.push('', c.green(`  Fixed since baseline: ${diff.fixed.map((f) => f.id).join(', ')}`));
   if (!r.findings.length) out.push(c.green('  No issues found. Run the judgment pass in SKILL.md for what a linter cannot see.'));
   out.push('');
   return out.join('\n');
 }
 
-export function toMarkdown(reports) {
+export function toSummaryTable(reports) {
+  const rows = [...reports].sort((a, b) => a.score - b.score);
+  const w = Math.min(70, Math.max(...rows.map((r) => r.target.length), 6));
+  const out = ['', c.bold(`${'Page'.padEnd(w)}  Score  Grade  High  Med  Low`)];
+  for (const r of rows) {
+    const t = r.target.length > w ? `...${r.target.slice(-(w - 3))}` : r.target.padEnd(w);
+    out.push(`${t}  ${String(r.score).padStart(5)}  ${gradeColor(r.grade)(r.grade.padStart(5))}  ${String(r.summary.high).padStart(4)}  ${String(r.summary.medium).padStart(3)}  ${String(r.summary.low).padStart(3)}`);
+  }
+  const avg = Math.round(rows.reduce((s, r) => s + r.score, 0) / rows.length);
+  out.push(c.dim(`${rows.length} pages · average ${avg}/100`), '');
+  return out.join('\n');
+}
+
+const md = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+
+export function toMarkdown(reports, { diffs = [] } = {}) {
   const list = Array.isArray(reports) ? reports : [reports];
   const out = ['# pagelift report', ''];
-  for (const r of list) {
+  if (list.length > 1) {
+    out.push('| Page | Score | Grade | High | Medium | Low |', '|---|---|---|---|---|---|');
+    for (const r of [...list].sort((a, b) => a.score - b.score)) out.push(`| ${md(r.target)} | ${r.score} | ${r.grade} | ${r.summary.high} | ${r.summary.medium} | ${r.summary.low} |`);
+    out.push('');
+  }
+  list.forEach((r, i) => {
+    const d = diffs[i];
     out.push(`## ${r.target}`, '');
     out.push(`**Score ${r.score}/100 (grade ${r.grade})** · ${r.summary.high} high · ${r.summary.medium} medium · ${r.summary.low} low · ${r.summary.passed} passed`, '');
-    if (r.facts.h1.length) out.push(`- **H1:** ${r.facts.h1[0]}`);
-    if (r.facts.ctas.length) out.push(`- **CTAs:** ${r.facts.ctas.slice(0, 6).join(' · ')}`);
+    if (d) out.push(`**vs baseline:** ${d.scoreBefore} → ${d.scoreAfter} (${signed(d.delta)}) · ${d.fixed.length} fixed · ${d.added.length} new`, '');
+    if (r.facts.h1.length) out.push(`- **H1:** ${md(r.facts.h1[0])}`);
+    if (r.facts.ctas.length) out.push(`- **CTAs:** ${md(r.facts.ctas.slice(0, 6).join(' · '))}`);
     out.push(`- **Words:** ${r.facts.words} · **Forms:** ${r.facts.forms.length} · **HTML:** ${r.facts.htmlKB} KB`, '');
     if (r.findings.length) {
-      out.push('| Severity | Rule | Issue | Detail |', '|---|---|---|---|');
-      for (const f of r.findings) {
-        out.push(`| ${f.severity} | ${f.id} | ${f.title} | ${f.detail.replace(/\|/g, '\\|')} |`);
-      }
+      out.push('| Severity | Rule | Issue | Detail | Fix |', '|---|---|---|---|---|');
+      for (const f of r.findings) out.push(`| ${f.severity} | ${f.id} | ${md(f.title)} | ${md(f.detail)} | ${md(f.fix || '')} |`);
     } else {
       out.push('No issues found.');
     }
     out.push('');
-  }
+  });
+  out.push(`<sub>Generated by [pagelift](https://github.com/aijacob/pagelift) ${VERSION}</sub>`, '');
   return out.join('\n');
+}
+
+export function toSarif(reports) {
+  const list = Array.isArray(reports) ? reports : [reports];
+  const level = { high: 'error', medium: 'warning', low: 'note', info: 'note' };
+  return {
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs: [{
+      tool: {
+        driver: {
+          name: 'pagelift', version: VERSION, informationUri: 'https://github.com/aijacob/pagelift',
+          rules: RULES.map((r) => ({
+            id: r.id, name: r.title.replace(/[^A-Za-z0-9]+/g, ''),
+            shortDescription: { text: r.title }, fullDescription: { text: `${CATEGORIES[r.cat]}: ${r.title}` },
+            help: { text: r.fix, markdown: `**Fix:** ${r.fix}\n\nSee [rules.md](https://github.com/aijacob/pagelift/blob/main/references/rules.md).` },
+            defaultConfiguration: { level: level[r.sev] },
+            properties: { tags: ['cro', r.cat] },
+          })),
+        },
+      },
+      results: list.flatMap((rep) => rep.findings.map((f) => ({
+        ruleId: f.id,
+        level: level[f.severity],
+        message: { text: `${f.title}. ${f.detail} Fix: ${f.fix}` },
+        locations: [{ physicalLocation: { artifactLocation: { uri: /^https?:/i.test(rep.target) ? rep.target : rep.target.replace(/^\.\//, '') }, region: { startLine: 1 } } }],
+      }))),
+    }],
+  };
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const LOGO = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#101613"/><rect x="14" y="17" width="36" height="38" rx="4" fill="#F3F0E8"/><rect x="19.5" y="39" width="7" height="10" rx="2" fill="#101613" opacity=".2"/><rect x="28.5" y="31" width="7" height="18" rx="2" fill="#101613" opacity=".45"/><rect x="37.5" y="7" width="7" height="42" rx="2" fill="#1E9E57" stroke="#101613" stroke-width="3" paint-order="stroke"/></svg>';
+
+function ring(score, grade) {
+  const r = 52;
+  const len = 2 * Math.PI * r;
+  const col = score >= 80 ? 'var(--good)' : score >= 55 ? 'var(--warn)' : 'var(--bad)';
+  return `<svg class="ring" viewBox="0 0 120 120" role="img" aria-label="Score ${score} of 100"><circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--track)" stroke-width="10"/>${score > 0 ? `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(len * score) / 100} ${len}" transform="rotate(-90 60 60)"/>` : ''}<text x="60" y="60" text-anchor="middle" class="ring-n">${score}</text><text x="60" y="82" text-anchor="middle" class="ring-g">grade ${grade}</text></svg>`;
+}
+
+function pageSection(r, i, diff) {
+  const cats = Object.entries(r.categories).filter(([, v]) => v.issues > 0 || v.pointsLost > 0)
+    .sort((a, b) => b[1].pointsLost - a[1].pointsLost);
+  const sevOrder = ['high', 'medium', 'low', 'info'];
+  const newIds = new Set((diff?.added || []).map((f) => f.id));
+  const rnd = r.facts.render;
+  return `<section class="page" id="p${i}">
+  <div class="top">
+    ${ring(r.score, r.grade)}
+    <div class="head">
+      <h2>${esc(r.target)}</h2>
+      ${r.status && r.status !== 200 ? `<p class="bad">HTTP ${r.status}</p>` : ''}
+      <p class="counts"><span class="pill high">${r.summary.high} high</span><span class="pill medium">${r.summary.medium} medium</span><span class="pill low">${r.summary.low} low</span><span class="pill pass">${r.summary.passed} passed</span></p>
+      ${diff ? `<p class="diff ${diff.delta >= 0 ? 'up' : 'down'}">vs baseline ${diff.scoreBefore} → ${diff.scoreAfter} (${signed(diff.delta)}) · ${diff.fixed.length} fixed · ${diff.added.length} new</p>` : ''}
+      <dl class="facts">
+        ${r.facts.h1.length ? `<dt>Headline</dt><dd>${esc(r.facts.h1[0])}</dd>` : '<dt>Headline</dt><dd class="bad">No H1</dd>'}
+        <dt>CTAs</dt><dd>${r.facts.ctas.length ? r.facts.ctas.slice(0, 6).map((t) => `<code>${esc(t)}</code>`).join(' ') : '<span class="bad">None found</span>'}</dd>
+        <dt>Page</dt><dd>${r.facts.words} words · ${r.facts.forms.length} form${r.facts.forms.length === 1 ? '' : 's'} · ${r.facts.images} image${r.facts.images === 1 ? '' : 's'} · ${r.facts.htmlKB} KB HTML</dd>
+        ${rnd ? `<dt>Mobile</dt><dd>${rnd.ctasInView.length ? `CTA visible on first screen (${esc(rnd.ctasInView[0])})` : '<span class="bad">No CTA on first screen</span>'}${rnd.lcpMs ? ` · LCP ${(rnd.lcpMs / 1000).toFixed(1)}s` : ''} · CLS ${rnd.cls}</dd>` : ''}
+      </dl>
+    </div>
+    ${r.screenshot ? `<figure class="phone"><img src="data:image/jpeg;base64,${r.screenshot}" alt="First mobile screen of ${esc(r.target)}"><figcaption>First screen on a phone</figcaption></figure>` : ''}
+  </div>
+  ${cats.length ? `<div class="cats">${cats.map(([, v]) => `<div class="cat"><span>${esc(v.label)}</span><div class="bar"><i style="width:${Math.min(100, v.pointsLost * 4)}%"></i></div><b>−${v.pointsLost}</b></div>`).join('')}</div>` : ''}
+  ${sevOrder.map((sev) => {
+    const fs = r.findings.filter((f) => f.severity === sev);
+    if (!fs.length) return '';
+    return `<h3 class="sev ${sev}">${sev === 'medium' ? 'Medium' : sev[0].toUpperCase() + sev.slice(1)} <span>${fs.length}</span></h3><ol class="findings">${fs.map((f) => `<li><div class="ft"><code>${f.id}</code> <strong>${esc(f.title)}</strong> ${newIds.has(f.id) ? '<em class="new">new</em>' : ''}<span class="cat-l">${esc(r.categories[f.category].label)}</span></div><p>${esc(f.detail)}</p>${f.fix ? `<p class="fix"><b>Fix</b> ${esc(f.fix)}</p>` : ''}</li>`).join('')}</ol>`;
+  }).join('')}
+  ${!r.findings.length ? '<p class="clean">No issues found. Run the judgment pass for what a linter cannot see: offer strength, objections and proof quality.</p>' : ''}
+  ${diff?.fixed.length ? `<p class="fixed">Fixed since baseline: ${diff.fixed.map((f) => `<code>${f.id}</code> ${esc(f.title)}`).join(', ')}</p>` : ''}
+</section>`;
+}
+
+export function toHtml(reports, { diffs = [] } = {}) {
+  const list = Array.isArray(reports) ? reports : [reports];
+  const date = new Date().toISOString().slice(0, 10);
+  const overview = list.length > 1 ? `<table class="overview"><thead><tr><th>Page</th><th>Score</th><th>Grade</th><th>High</th><th>Med</th><th>Low</th></tr></thead><tbody>${list.map((r, i) => ({ r, i })).sort((a, b) => a.r.score - b.r.score).map(({ r, i }) => `<tr><td><a href="#p${i}">${esc(r.target)}</a></td><td>${r.score}</td><td>${r.grade}</td><td>${r.summary.high}</td><td>${r.summary.medium}</td><td>${r.summary.low}</td></tr>`).join('')}</tbody></table>` : '';
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pagelift report${list.length === 1 ? `: ${esc(list[0].target)}` : ''}</title>
+<style>
+:root{--bg:#F3F0E8;--card:#FFFFFF;--ink:#101613;--mute:#5E6863;--line:#E2DDD2;--track:#E7E2D7;--good:#1E9E57;--warn:#C98A12;--bad:#D6473A;--low:#3F74C9;--code:#F1EEE6}
+@media (prefers-color-scheme:dark){:root{--bg:#0D110F;--card:#161C19;--ink:#ECEAE3;--mute:#98A29D;--line:#26302B;--track:#26302B;--code:#1E2622;--good:#3CC47A;--warn:#F2C14E;--bad:#FF6B5B;--low:#7FB2FF}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:32px 16px 64px}
+header{display:flex;align-items:center;gap:14px;margin-bottom:28px}header svg{width:44px;height:44px}header h1{font-size:26px;margin:0;letter-spacing:-.5px}header p{margin:0;color:var(--mute);font-size:13px}
+.page{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px;margin-bottom:24px}
+.top{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap}.ring{width:132px;height:132px;flex:none}.ring-n{font:800 34px system-ui;fill:var(--ink)}.ring-g{font:600 12px system-ui;fill:var(--mute)}
+.head{flex:1;min-width:260px}.head h2{font-size:18px;margin:0 0 8px;word-break:break-all}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;margin:0 6px 6px 0;background:var(--code)}
+.pill.high{color:var(--bad)}.pill.medium{color:var(--warn)}.pill.low{color:var(--low)}.pill.pass{color:var(--good)}
+.facts{display:grid;grid-template-columns:90px 1fr;gap:6px 12px;margin:12px 0 0;font-size:14px}.facts dt{color:var(--mute)}.facts dd{margin:0}
+code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);padding:2px 6px;border-radius:6px}
+.phone{margin:0;width:180px;flex:none}.phone img{width:100%;border-radius:18px;border:6px solid var(--ink);display:block}.phone figcaption{font-size:12px;color:var(--mute);text-align:center;margin-top:6px}
+.cats{margin:24px 0 8px;display:grid;gap:8px}.cat{display:grid;grid-template-columns:170px 1fr 40px;gap:12px;align-items:center;font-size:13px}.bar{height:8px;background:var(--track);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--bad);border-radius:99px}.cat b{text-align:right;color:var(--mute);font-weight:600}
+h3.sev{font-size:14px;text-transform:uppercase;letter-spacing:.06em;margin:26px 0 8px}h3.sev span{color:var(--mute)}h3.high{color:var(--bad)}h3.medium{color:var(--warn)}h3.low{color:var(--low)}h3.info{color:var(--mute)}
+.findings{list-style:none;margin:0;padding:0}.findings li{border-top:1px solid var(--line);padding:12px 0}.findings p{margin:4px 0 0;color:var(--mute)}.ft{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}.cat-l{margin-left:auto;font-size:12px;color:var(--mute)}
+.fix{color:var(--ink)!important}.fix b{color:var(--good);margin-right:6px}.new{font-style:normal;font-size:11px;font-weight:700;color:#fff;background:var(--bad);padding:1px 6px;border-radius:4px}
+.bad{color:var(--bad)}.diff.up{color:var(--good)}.diff.down{color:var(--bad)}.clean,.fixed{color:var(--good)}
+.overview{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:24px;font-size:14px}.overview th,.overview td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--line)}.overview a{color:inherit}
+footer{color:var(--mute);font-size:12px;text-align:center}footer a{color:inherit}
+@media (max-width:640px){.cat{grid-template-columns:110px 1fr 34px}.page{padding:20px}.phone{width:140px}}
+</style></head><body><div class="wrap">
+<header>${LOGO}<div><h1>pagelift report</h1><p>${date} · ${list.length} page${list.length === 1 ? '' : 's'} · landing page CRO audit</p></div></header>
+${overview}
+${list.map((r, i) => pageSection(r, i, diffs[i])).join('\n')}
+<footer>Generated by <a href="https://github.com/aijacob/pagelift">pagelift</a> ${VERSION}. The score is a triage tool, not a conversion-rate prediction.</footer>
+</div></body></html>`;
 }

@@ -7,8 +7,17 @@ branding:
 
 inputs:
   targets:
-    description: Space-separated URLs or HTML file paths to audit (for example "dist/index.html https://example.com/offer").
-    required: true
+    description: URLs or HTML file paths to audit, separated by spaces or new lines (for example "dist/index.html https://example.com/offer").
+    required: false
+    default: ''
+  sitemap:
+    description: Sitemap URL to audit instead of (or as well as) targets.
+    required: false
+    default: ''
+  limit:
+    description: Max pages to take from the sitemap.
+    required: false
+    default: '20'
   min-score:
     description: Fail if any page scores below this (0 to 100). 0 never fails.
     required: false
@@ -25,6 +34,18 @@ inputs:
     description: Comma-separated rule ids to skip (for example "PL-L01,PL-M02").
     required: false
     default: ''
+  config:
+    description: Path to a pagelift JSON config file. pagelift.config.json is picked up automatically.
+    required: false
+    default: ''
+  report:
+    description: Write a report file. Format comes from the extension (.html, .md, .json, .sarif). Use .sarif with github/codeql-action/upload-sarif.
+    required: false
+    default: ''
+  render:
+    description: Set to "true" to also audit the rendered mobile view (installs Playwright Chromium, adds about 1 minute).
+    required: false
+    default: 'false'
 
 outputs:
   score:
@@ -37,18 +58,35 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Install Playwright for rendered mode
+      if: inputs.render == 'true'
+      shell: bash
+      run: |
+        npm install --no-save --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH" playwright@1
+        npx --prefix "$GITHUB_ACTION_PATH" playwright install --with-deps chromium
     - id: pagelift
       shell: bash
       env:
         PL_TARGETS: ${{ inputs.targets }}
+        PL_SITEMAP: ${{ inputs.sitemap }}
+        PL_LIMIT: ${{ inputs.limit }}
         PL_MIN: ${{ inputs.min-score }}
         PL_FAIL_ON: ${{ inputs.fail-on }}
         PL_AD: ${{ inputs.ad }}
         PL_IGNORE: ${{ inputs.ignore }}
+        PL_CONFIG: ${{ inputs.config }}
+        PL_REPORT: ${{ inputs.report }}
+        PL_RENDER: ${{ inputs.render }}
       run: |
-        args=(--min-score "$PL_MIN")
+        args=()
+        [ -n "$PL_MIN" ] && [ "$PL_MIN" != "0" ] && args+=(--min-score "$PL_MIN")
         [ -n "$PL_FAIL_ON" ] && args+=(--fail-on "$PL_FAIL_ON")
         [ -n "$PL_AD" ] && args+=(--ad "$PL_AD")
         [ -n "$PL_IGNORE" ] && args+=(--ignore "$PL_IGNORE")
-        read -r -a targets <<< "$PL_TARGETS"
+        [ -n "$PL_CONFIG" ] && args+=(--config "$PL_CONFIG")
+        [ -n "$PL_REPORT" ] && args+=(--report "$PL_REPORT")
+        [ -n "$PL_SITEMAP" ] && args+=(--sitemap "$PL_SITEMAP" --limit "$PL_LIMIT")
+        [ "$PL_RENDER" = "true" ] && args+=(--render)
+        targets=()
+        while IFS= read -r t; do [ -n "$t" ] && targets+=("$t"); done < <(printf '%s\n' "$PL_TARGETS" | tr ' \t' '\n\n')
         node "$GITHUB_ACTION_PATH/bin/pagelift.js" "${targets[@]}" "${args[@]}"

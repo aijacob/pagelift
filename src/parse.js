@@ -1,22 +1,29 @@
 // Zero-dependency HTML extraction tuned for landing pages.
-// It is not a spec-complete parser. It walks tags and text in document order,
-// tracks a "visible text offset" for every element, and collects what a CRO
-// audit needs: headings, links, buttons, forms, images, scripts and meta.
+// Not a spec-complete parser: it walks tags and text in document order with a
+// real open-element stack (so it knows when it is inside a nav, footer or a
+// hidden block), tracks a "visible copy offset" for every element, and
+// collects what a CRO audit needs.
 
 const VOID = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
   'param', 'source', 'track', 'wbr',
 ]);
-const RAW_TEXT = new Set(['script', 'style', 'noscript', 'template', 'textarea', 'svg']);
-const INLINE = new Set(['b', 'i', 'em', 'strong', 'u', 'mark', 'sup', 'sub', 'abbr', 'code', 'small', 's', 'del', 'ins', 'wbr']);
+const RAW_TEXT = new Set(['script', 'style', 'noscript', 'template', 'textarea', 'svg', 'select']);
+const INLINE = new Set(['b', 'i', 'em', 'strong', 'u', 'mark', 'sup', 'sub', 'abbr', 'code', 'small', 's', 'del', 'ins', 'wbr', 'font', 'time']);
 const CAPTURE = new Set([
   'a', 'button', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'label', 'title', 'p',
-  'li', 'blockquote', 'figcaption', 'summary', 'nav', 'header', 'footer', 'q', 'cite',
+  'li', 'blockquote', 'figcaption', 'summary', 'q', 'cite',
 ]);
+// Opening any of these closes an open <p> (HTML's implicit end tag rule).
+const CLOSES_P = new Set([
+  'p', 'div', 'section', 'article', 'aside', 'main', 'header', 'footer', 'nav', 'form', 'ul', 'ol',
+  'dl', 'table', 'blockquote', 'figure', 'pre', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'details', 'fieldset',
+]);
+const NAV_CLASS = /(^|\s)(elementor-nav-menu[\w-]*|navbar|mega-?menu[\w-]*|main-navigation|site-navigation|primary-menu)(\s|$)/i;
 
 const ENTITIES = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: "'", lsquo: "'",
-  rdquo: '"', ldquo: '"', ndash: '-', mdash: '-', hellip: '...', copy: '(c)', reg: '(r)',
+  rdquo: '"', ldquo: '"', ndash: '-', mdash: '-', hellip: '...', copy: '©', reg: '(r)',
   trade: '(tm)', middot: '.', bull: '*', times: 'x', laquo: '"', raquo: '"', star: '*',
 };
 
@@ -47,55 +54,61 @@ export function parseAttrs(str = '') {
   return attrs;
 }
 
+const isHidden = (tag, a) => 'hidden' in a || a['aria-hidden'] === 'true' || (tag === 'dialog' && !('open' in a))
+  || /(display\s*:\s*none|visibility\s*:\s*hidden)/i.test(a.style || '');
+
 export function parseHtml(html) {
-  const src = String(html).replace(/<!--[\s\S]*?-->/g, '');
+  const raw = String(html);
+  const ignores = new Set();
+  for (const m of raw.matchAll(/<!--\s*pagelift-ignore(?:-file)?\s+([\s\S]*?)-->/gi)) {
+    for (const id of m[1].split(/[\s,]+/)) if (/^PL-[A-Z]\d{2}$/i.test(id)) ignores.add(id.toUpperCase());
+  }
+  const src = raw.replace(/<!--[\s\S]*?-->/g, '');
   const doc = {
-    bytes: Buffer.byteLength(String(html), 'utf8'),
-    lang: '',
-    title: '',
-    meta: {},
-    links: [],
-    buttons: [],
-    headings: [],
-    paragraphs: [],
-    forms: [],
-    images: [],
-    scripts: [],
-    stylesheets: [],
-    iframes: [],
-    videos: [],
-    jsonLd: [],
-    blockquotes: [],
-    navLinks: 0,
-    navHrefs: [],
-    canonical: '',
-    icon: false,
-    text: '',
+    bytes: Buffer.byteLength(raw, 'utf8'),
+    lang: '', dir: '', title: '', meta: {},
+    links: [], buttons: [], headings: [], paragraphs: [], forms: [], images: [], pictureTypes: [],
+    scripts: [], stylesheets: [], fonts: [], preconnects: [], iframes: [], videos: [], jsonLd: [], blockquotes: [],
+    navLinks: 0, navHrefs: [], canonical: '', icon: false, text: '', ignores: [...ignores],
   };
 
   let text = '';
   let offset = 0;
   let inHead = true;
-  const stack = []; // capture stack: {tag, attrs, text, offset}
+  const open = []; // {tag, nav, footer, hidden, cap?}
   const formStack = [];
   const labelFor = new Set();
-  let navDepth = 0;
-  let footerDepth = 0;
+  const top = () => open[open.length - 1] || { nav: false, footer: false, hidden: false };
+  const caps = () => open.filter((e) => e.cap);
 
-  // Text inside <nav> is kept on captured elements (menu labels) but never
-  // counted toward page copy or the fold offset, so mega menus cannot push
-  // the hero "below the fold".
-  const appendText = (raw) => {
-    const t = decode(raw).replace(/\s+/g, ' ');
+  // Nav and hidden text is kept on captured elements (menu labels) but never
+  // counted toward page copy or the fold offset, so mega menus and hidden
+  // duplicates cannot push the hero "below the fold".
+  const counts = () => !inHead && !top().nav && !top().hidden;
+  const appendText = (rawText) => {
+    const t = decode(rawText).replace(/\s+/g, ' ');
     if (!t.trim()) { sep(); return; }
-    for (const el of stack) el.text += t;
-    if (inHead || navDepth > 0) return;
+    for (const e of caps()) e.cap.text += t;
+    if (!counts()) return;
     text += t;
     offset += t.length;
   };
   const sep = () => {
-    for (const el of stack) if (!el.text.endsWith(' ')) el.text += ' ';
-    if (!inHead && navDepth === 0 && text && !text.endsWith(' ')) { text += ' '; offset += 1; }
+    for (const e of caps()) if (!e.cap.text.endsWith(' ')) e.cap.text += ' ';
+    if (counts() && text && !text.endsWith(' ')) { text += ' '; offset += 1; }
+  };
+
+  const popTo = (idx) => {
+    while (open.length > idx) {
+      const e = open.pop();
+      if (e.tag === 'form') formStack.pop();
+      if (e.cap) finish(e.cap, e);
+    }
+  };
+  const closeTag = (tag) => {
+    for (let i = open.length - 1; i >= 0; i--) {
+      if (open[i].tag === tag) { popTo(i); return; }
+    }
   };
 
   const tagRe = /<\/?([a-zA-Z][a-zA-Z0-9:-]*)([^>]*)>/g;
@@ -126,10 +139,12 @@ export function parseHtml(html) {
             inHead, async: 'async' in attrs, defer: 'defer' in attrs, type,
           });
         }
-      } else if (tag === 'textarea') {
+      } else if (tag === 'textarea' || tag === 'select') {
         handleField(tag, attrs);
       } else if (tag === 'noscript' && /facebook\.com\/tr/.test(inner)) {
         doc.scripts.push({ src: '', inline: 'fbq-noscript', inHead, async: false, defer: false, type: '' });
+      } else if (tag === 'style') {
+        for (const f of inner.matchAll(/font-family\s*:\s*['"]?([^'";,}]+)/gi)) doc.fonts.push(f[1].trim().toLowerCase());
       }
       continue;
     }
@@ -138,23 +153,25 @@ export function parseHtml(html) {
 
     if (closing) {
       if (tag === 'head') inHead = false;
-      if (tag === 'form') formStack.pop();
-      if (tag === 'nav') navDepth = Math.max(0, navDepth - 1);
-      if (tag === 'footer') footerDepth = Math.max(0, footerDepth - 1);
-      if (CAPTURE.has(tag)) {
-        for (let i = stack.length - 1; i >= 0; i--) {
-          if (stack[i].tag === tag) {
-            const el = stack.splice(i, 1)[0];
-            finish(el);
-            break;
-          }
-        }
-      }
+      if (!VOID.has(tag)) closeTag(tag);
       continue;
     }
 
+    // Implicit end tags
+    if (CLOSES_P.has(tag)) {
+      const p = open.map((e) => e.tag).lastIndexOf('p');
+      if (p !== -1 && open.slice(p + 1).every((e) => INLINE.has(e.tag) || e.tag === 'a')) popTo(p);
+    }
+    if (tag === 'li') {
+      const tags = open.map((e) => e.tag);
+      const li = tags.lastIndexOf('li');
+      const list = Math.max(tags.lastIndexOf('ul'), tags.lastIndexOf('ol'));
+      if (li > list) popTo(li);
+    }
+
     if (tag === 'body') inHead = false;
-    if (tag === 'html' && attrs.lang) doc.lang = attrs.lang;
+    if (tag === 'html') { doc.lang = attrs.lang || ''; doc.dir = attrs.dir || ''; }
+    if (tag === 'body' && attrs.dir && !doc.dir) doc.dir = attrs.dir;
     if (tag === 'meta') {
       const key = (attrs.name || attrs.property || attrs['http-equiv'] || '').toLowerCase();
       if (key) doc.meta[key] = attrs.content ?? '';
@@ -162,56 +179,72 @@ export function parseHtml(html) {
     }
     if (tag === 'link') {
       const rel = (attrs.rel || '').toLowerCase();
-      if (rel.includes('stylesheet')) doc.stylesheets.push({ href: attrs.href || '', inHead, media: attrs.media || '' });
-      if (rel === 'canonical') doc.canonical = attrs.href || '';
+      const href = attrs.href || '';
+      if (rel.includes('stylesheet')) doc.stylesheets.push({ href, inHead, media: attrs.media || '' });
+      if (rel === 'canonical') doc.canonical = href;
       if (rel.includes('icon')) doc.icon = true;
+      if (rel.includes('preconnect') || rel.includes('dns-prefetch')) doc.preconnects.push(href);
+      if (/fonts\.googleapis\.com/.test(href)) {
+        for (const f of href.matchAll(/family=([^&:]+)/g)) doc.fonts.push(decodeURIComponent(f[1]).replace(/\+/g, ' ').toLowerCase());
+      }
     }
+    if (tag === 'source' && attrs.type) doc.pictureTypes.push(attrs.type.toLowerCase());
+
+    const parent = top();
+    const entry = {
+      tag,
+      nav: parent.nav || tag === 'nav' || attrs.role === 'navigation' || NAV_CLASS.test(attrs.class || ''),
+      footer: parent.footer || tag === 'footer' || attrs.role === 'contentinfo',
+      hidden: parent.hidden || isHidden(tag, attrs),
+    };
+
     if (tag === 'form') {
-      const form = { offset, action: attrs.action || '', fields: [], submits: [], captcha: false, attrs };
+      const form = { offset, action: attrs.action || '', fields: [], submits: [], captcha: false, hidden: entry.hidden, attrs };
       doc.forms.push(form);
       formStack.push(form);
     }
-    if (tag === 'nav') navDepth += 1;
-    if (tag === 'footer') footerDepth += 1;
-    if (tag === 'input' || tag === 'select') handleField(tag, attrs);
+    if (tag === 'input') handleField(tag, attrs, entry.hidden);
     if (tag === 'img') {
       doc.images.push({
-        src: attrs.src || attrs['data-src'] || '', alt: attrs.alt, hasAlt: 'alt' in attrs,
-        width: attrs.width, height: attrs.height, loading: (attrs.loading || '').toLowerCase(),
-        fetchpriority: attrs.fetchpriority || '', cls: attrs.class || '', offset,
+        src: attrs.src || attrs['data-src'] || attrs['data-lazy-src'] || '', srcset: attrs.srcset || attrs['data-srcset'] || '',
+        alt: attrs.alt, hasAlt: 'alt' in attrs, width: attrs.width, height: attrs.height,
+        loading: (attrs.loading || '').toLowerCase(), fetchpriority: attrs.fetchpriority || '',
+        cls: attrs.class || '', offset, hidden: entry.hidden, inNav: entry.nav,
       });
     }
-    if (tag === 'iframe') doc.iframes.push({ src: attrs.src || attrs['data-src'] || '', offset });
+    if (tag === 'iframe') doc.iframes.push({ src: attrs.src || attrs['data-src'] || '', offset, loading: attrs.loading || '' });
     if (tag === 'video') doc.videos.push({ autoplay: 'autoplay' in attrs, muted: 'muted' in attrs, offset });
     if (/(^|\s)(g-recaptcha|h-captcha|cf-turnstile)(\s|$)/.test(attrs.class || '') && formStack.length) {
       formStack[formStack.length - 1].captcha = true;
     }
     if (tag === 'label' && attrs.for) labelFor.add(attrs.for);
 
-    if (CAPTURE.has(tag) && !VOID.has(tag)) {
-      stack.push({ tag, attrs, text: '', offset, inNav: navDepth > 0, inFooter: footerDepth > 0, form: formStack[formStack.length - 1] });
+    if (VOID.has(tag) || full.endsWith('/>')) continue;
+    if (CAPTURE.has(tag)) {
+      entry.cap = { tag, attrs, text: '', offset, inNav: entry.nav, inFooter: entry.footer, hidden: entry.hidden, form: formStack[formStack.length - 1] };
     }
+    open.push(entry);
   }
   if (last < src.length) appendText(src.slice(last));
-  while (stack.length) finish(stack.pop());
+  popTo(0);
 
-  function handleField(tag, attrs) {
+  function handleField(tag, attrs, hiddenParent = top().hidden) {
     const form = formStack[formStack.length - 1];
     const type = tag === 'input' ? (attrs.type || 'text').toLowerCase() : tag;
     if (type === 'submit' || type === 'button' || type === 'image') {
       const label = clean(attrs.value || attrs['aria-label'] || (type === 'image' ? attrs.alt || '' : 'Submit'));
       if (form) form.submits.push(label);
-      doc.buttons.push({ text: label, offset, kind: 'input', href: '', inNav: false, submit: Boolean(form) });
+      doc.buttons.push({ text: label, offset, kind: 'input', href: '', inNav: false, submit: Boolean(form), hidden: hiddenParent });
       return;
     }
     if (!form) return;
-    if (type === 'hidden' || attrs.hidden !== undefined || /display:\s*none/.test(attrs.style || '')) return;
+    if (type === 'hidden' || isHidden(tag, attrs)) return;
     if (/honeypot|hp_|bot-?field|botcheck|_gotcha|^b_[a-f0-9]{10,}|website_hp|ak_hp/i.test(`${attrs.name || ''} ${attrs.class || ''}`)) return;
-    if (attrs.tabindex === '-1' || attrs['aria-hidden'] === 'true' || /left:\s*-\d{3,}px/.test(attrs.style || '')) return;
+    if (attrs.tabindex === '-1' || /left:\s*-\d{3,}px/.test(attrs.style || '')) return;
     form.fields.push({
-      tag, type, name: attrs.name || '', id: attrs.id || '', required: 'required' in attrs,
+      tag, type, name: attrs.name || '', id: attrs.id || '', required: 'required' in attrs || attrs['aria-required'] === 'true',
       placeholder: attrs.placeholder || '', ariaLabel: attrs['aria-label'] || attrs['aria-labelledby'] || '',
-      autocomplete: attrs.autocomplete || '', wrapped: stack.some((s) => s.tag === 'label'),
+      autocomplete: attrs.autocomplete || '', wrapped: open.some((e) => e.tag === 'label'),
     });
   }
 
@@ -219,34 +252,37 @@ export function parseHtml(html) {
     const t = clean(el.text);
     const { tag, attrs } = el;
     if (tag === 'title') { if (!doc.title) doc.title = t; return; }
-    if (/^h[1-6]$/.test(tag)) { doc.headings.push({ level: Number(tag[1]), text: t, offset: el.offset }); return; }
-    if (tag === 'p' || tag === 'li' || tag === 'figcaption') { if (t) doc.paragraphs.push({ tag, text: t, offset: el.offset }); return; }
+    if (el.hidden) return;
+    if (/^h[1-6]$/.test(tag)) { doc.headings.push({ level: Number(tag[1]), text: t, offset: el.offset, inNav: el.inNav }); return; }
+    if (tag === 'p' || tag === 'li' || tag === 'figcaption') { if (t && !el.inNav) doc.paragraphs.push({ tag, text: t, offset: el.offset }); return; }
     if (tag === 'blockquote' || tag === 'q') { if (t) doc.blockquotes.push({ text: t, offset: el.offset }); return; }
     if (tag === 'button') {
       const type = (attrs.type || 'submit').toLowerCase();
-      const label = t || clean(attrs['aria-label'] || '');
+      const label = t || clean(attrs['aria-label'] || attrs.title || '');
       if (el.form && type === 'submit') el.form.submits.push(label);
       doc.buttons.push({
         text: label, offset: el.offset, kind: 'button', href: '', inNav: el.inNav, inFooter: el.inFooter, cls: attrs.class || '',
-        submit: Boolean(el.form && type === 'submit'),
+        submit: Boolean(el.form && type === 'submit'), named: Boolean(label),
         toggle: 'aria-expanded' in attrs || 'aria-controls' in attrs || 'aria-haspopup' in attrs || type === 'reset',
       });
       return;
     }
     if (tag === 'a') {
+      const href = (attrs.href || '').trim();
       const link = {
-        href: attrs.href || '', text: t || clean(attrs['aria-label'] || attrs.title || ''),
+        href, text: t || clean(attrs['aria-label'] || attrs.title || ''),
         offset: el.offset, inNav: el.inNav, inFooter: el.inFooter, cls: attrs.class || '', role: attrs.role || '',
-        target: attrs.target || '',
-        toggle: 'aria-expanded' in attrs || 'aria-haspopup' in attrs || /^#?$/.test(attrs.href || '') && !/btn|button|cta/i.test(attrs.class || ''),
+        target: attrs.target || '', hasHref: 'href' in attrs,
+        js: /^(#|javascript:|$)/i.test(href) && !/^#[\w-]{2,}/.test(href),
+        toggle: 'aria-expanded' in attrs || 'aria-haspopup' in attrs || (/^#?$/.test(href) && !/btn|button|cta/i.test(attrs.class || '')),
       };
       doc.links.push(link);
       if (el.inNav && !el.inFooter) {
         doc.navLinks += 1;
-        if (link.href && !link.toggle) doc.navHrefs.push(link.href.replace(/[#?].*$/, '').replace(/\/$/, '') || '/');
+        if (href && !link.toggle && !/^(tel:|mailto:|javascript:)/i.test(href)) doc.navHrefs.push(href.replace(/[#?].*$/, '').replace(/\/$/, '') || '/');
       }
       if (/(^|[\s_-])(btn|button|cta)([\s_-]|$)/i.test(link.cls) || link.role === 'button') {
-        doc.buttons.push({ text: link.text, offset: link.offset, kind: 'link', href: link.href, inNav: el.inNav, inFooter: el.inFooter, cls: link.cls, toggle: link.toggle });
+        doc.buttons.push({ text: link.text, offset: link.offset, kind: 'link', href, js: link.js, inNav: el.inNav, inFooter: el.inFooter, cls: link.cls, toggle: link.toggle, target: link.target });
       }
     }
   }

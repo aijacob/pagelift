@@ -22,11 +22,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Audit the strong fixture with the action itself
+      - name: Static audit with the action itself
+        id: audit
+        uses: ./
+        with:
+          targets: |
+            test/fixtures/strong.html
+          min-score: '90'
+          ad: Free robotics class for kids in Dubai
+          report: pagelift.sarif
+      - run: echo "score=${{ steps.audit.outputs.score }} grade=${{ steps.audit.outputs.grade }}"
+      - name: SARIF is valid JSON
+        run: node -e "const s=require('./pagelift.sarif');if(s.version!=='2.1.0')process.exit(1)"
+
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rendered mobile audit
         id: audit
         uses: ./
         with:
           targets: test/fixtures/strong.html
+          render: 'true'
           min-score: '90'
-          ad: Free robotics class for kids in Dubai
-      - run: echo "score=${{ steps.audit.outputs.score }} grade=${{ steps.audit.outputs.grade }}"
+          report: pagelift-report.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pagelift-report
+          path: pagelift-report.html

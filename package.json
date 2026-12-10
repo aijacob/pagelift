@@ -1,7 +1,7 @@
 {
   "name": "pagelift",
-  "version": "1.0.0",
-  "description": "Landing page CRO audit. Finds why a page is not converting: hero clarity, CTAs, social proof, trust, forms, copy, speed, tracking and ad message match. Zero dependencies. CLI, GitHub Action and Claude skill.",
+  "version": "1.1.0",
+  "description": "Landing page CRO audit. Finds why a page is not converting: hero clarity, CTAs, proof, trust, forms, copy, speed, tracking, rendered mobile view and ad message match. Zero dependencies. CLI, GitHub Action and Claude skill.",
   "type": "module",
   "bin": {
     "pagelift": "bin/pagelift.js"
@@ -45,5 +45,13 @@
   "homepage": "https://github.com/aijacob/pagelift#readme",
   "bugs": {
     "url": "https://github.com/aijacob/pagelift/issues"
+  },
+  "peerDependencies": {
+    "playwright": ">=1.40"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    }
   }
 }
