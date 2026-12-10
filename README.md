@@ -114,7 +114,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm ci && npm run build
-      - uses: aijacob/pagelift@v1
+      - uses: aijacob/pagelift@v1.0.0
         with:
           targets: dist/index.html dist/offer/index.html
           min-score: 80
