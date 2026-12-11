@@ -4,7 +4,7 @@ import { buildContext, runRules, CATEGORIES, POINTS, RULES } from './rules.js';
 
 export { parseHtml, CATEGORIES, POINTS, RULES };
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 const UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36 pagelift';
 
 async function fetchText(url, { userAgent = UA, timeout = 20000, accept = 'text/html' } = {}) {

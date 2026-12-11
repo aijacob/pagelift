@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1 (2026-12-11)
+
+### Fixed
+- **Words no longer glue together across inline tags.** Separate pieces such as badges (`<b>Free trial</b><b>No card</b>`), ratings (`<strong>4.9</strong><em>Google rating</em>`), prices (`From<strong>AED 99</strong>`), icon-separated words (`Learn<svg/>Robotics`) and sentences split across spans (`next.</span><span>Robots`) now read as separate words. In-word markup still joins: `1<sup>st</sup>`, `H<sub>2</sub>O`, `$<b>99</b>`, `1,200<b>+</b>`, and words written one letter per tag ("Athul Iyju Jacob", not "AthulIyjuJacob").
+- **HTML fragments without `<body>`** (pasted Elementor blocks, partial pages) are now read as page copy instead of being skipped. `<!doctype>` and other declarations are ignored.
+- No stray space before punctuation after links ("Read the guide." instead of "guide .").
+- PL-C06 (long CTA labels) no longer judges links inside the navigation, matching PL-C04.
+
 ## 1.1.0 (2026-12-10)
 
 ### New

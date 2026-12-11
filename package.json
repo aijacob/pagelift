@@ -1,6 +1,6 @@
 {
   "name": "pagelift",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Landing page CRO audit. Finds why a page is not converting: hero clarity, CTAs, proof, trust, forms, copy, speed, tracking, rendered mobile view and ad message match. Zero dependencies. CLI, GitHub Action and Claude skill.",
   "type": "module",
   "bin": {

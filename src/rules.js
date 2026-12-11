@@ -207,7 +207,7 @@ export const RULES = [
   { id: 'PL-C06', cat: 'cta', sev: 'low', title: 'CTA labels are too long',
     fix: 'Trim to 2 to 5 words. Put reassurance ("No payment needed") on a line under the button.',
     check: (c) => {
-      const long = c.ctas.filter((x) => words(x.text).length > 6);
+      const long = c.ctas.filter((x) => !x.inNav && words(x.text).length > 6);
       return long.length ? { detail: `${plural(long.length, 'CTA')} over 6 words, e.g. ${quote(long[0].text, 50)}.` } : null;
     } },
   { id: 'PL-C07', cat: 'cta', sev: 'low', title: 'CTA buttons that go nowhere without JavaScript',

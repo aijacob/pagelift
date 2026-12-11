@@ -10,6 +10,16 @@ const VOID = new Set([
 ]);
 const RAW_TEXT = new Set(['script', 'style', 'noscript', 'template', 'textarea', 'svg', 'select']);
 const INLINE = new Set(['b', 'i', 'em', 'strong', 'u', 'mark', 'sup', 'sub', 'abbr', 'code', 'small', 's', 'del', 'ins', 'wbr', 'font', 'time']);
+// Tag boundaries that browsers render without a gap but that page builders use
+// as separate visual pieces (badges, pills, "4.9" + "Google rating", price + unit).
+// At these we insert a space only when a letter or digit meets a letter or digit,
+// so "Free trial</b><b>No card" reads as two phrases while "AED 99</b>/mo" stays joined.
+const SOFT = new Set([...INLINE, 'a', 'span', 'label', 'button', 'cite', 'q', 'bdi', 'bdo', 'data', 'output']);
+// Real in-word markup: always joins ("1<sup>st</sup>", "H<sub>2</sub>O", "long<wbr>word").
+const JOIN = new Set(['sup', 'sub', 'wbr']);
+// Embedded objects that sit between words visually (icons, form controls).
+const HARD_RAW = new Set(['svg', 'select', 'textarea']);
+const HEAD_TAGS = new Set(['html', 'head', 'title', 'meta', 'link', 'base', 'script', 'style', 'noscript', 'template']);
 const CAPTURE = new Set([
   'a', 'button', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'label', 'title', 'p',
   'li', 'blockquote', 'figcaption', 'summary', 'q', 'cite',
@@ -40,7 +50,24 @@ export function decode(s) {
 
 // Animated headings often wrap every letter in a span: "A t h u l". Re-join runs of 4+ single characters.
 const unspace = (s) => s.replace(/(?:(?<=^|\s)\S )(?:\S ){3,}\S(?=\s|$)/gu, (m) => m.replace(/ /g, ''));
-const clean = (s) => unspace(decode(s).replace(/\s+/g, ' ').trim());
+// Gaps inserted at soft tag boundaries are marked with U+2063 (invisible separator)
+// while parsing, so they can be told apart from real spaces. A word written one
+// letter per tag ("<span>A</span><span>t</span>...") is rejoined; every other
+// marked gap becomes a normal space.
+const SOFT_SP = '\u2063';
+const resolveSoft = (s) => (s.includes(SOFT_SP) ? s.split(/(\s+)/).map((tok) => {
+  if (!tok.includes(SOFT_SP)) return tok;
+  const parts = tok.split(SOFT_SP).filter(Boolean);
+  const single = (p) => [...p].length === 1;
+  if (parts.every(single)) return parts.join('');
+  const out = [];
+  let run = [];
+  const flush = () => { if (run.length >= 3) out.push(run.join('')); else out.push(...run); run = []; };
+  for (const p of parts) { if (single(p)) run.push(p); else { flush(); out.push(p); } }
+  flush();
+  return out.join(' ');
+}).join('') : s);
+const clean = (s) => unspace(resolveSoft(decode(s).replace(/\s+/g, ' ').trim()));
 
 export function parseAttrs(str = '') {
   const attrs = {};
@@ -63,7 +90,8 @@ export function parseHtml(html) {
   for (const m of raw.matchAll(/<!--\s*pagelift-ignore(?:-file)?\s+([\s\S]*?)-->/gi)) {
     for (const id of m[1].split(/[\s,]+/)) if (/^PL-[A-Z]\d{2}$/i.test(id)) ignores.add(id.toUpperCase());
   }
-  const src = raw.replace(/<!--[\s\S]*?-->/g, '');
+  // Drop comments, <!doctype>/<![CDATA[]]> declarations and <?xml?> instructions: none are copy.
+  const src = raw.replace(/<!--[\s\S]*?-->/g, '').replace(/<![^>]*>/g, '').replace(/<\?[\s\S]*?\?>/g, '');
   const doc = {
     bytes: Buffer.byteLength(raw, 'utf8'),
     lang: '', dir: '', title: '', meta: {},
@@ -85,16 +113,27 @@ export function parseHtml(html) {
   // counted toward page copy or the fold offset, so mega menus and hidden
   // duplicates cannot push the hero "below the fold".
   const counts = () => !inHead && !top().nav && !top().hidden;
+  let soft = false; // a soft tag boundary sits between the last text and the next
+  const WORD_END = /[\p{L}\p{N}.!?;:,)\]]$/u; // a word, or the end of a sentence or clause
+  const WORD_START = /^[\p{L}\p{N}]/u;
+  const glue = (prev, next) => (soft && WORD_END.test(prev) && WORD_START.test(next) ? SOFT_SP : '');
   const appendText = (rawText) => {
     const t = decode(rawText).replace(/\s+/g, ' ');
     if (!t.trim()) { sep(); return; }
-    for (const e of caps()) e.cap.text += t;
-    if (!counts()) return;
-    text += t;
-    offset += t.length;
+    // Text outside <title> while still "in head" means the document has no <body>
+    // (a pasted fragment or page-builder block): browsers treat it as body copy.
+    if (inHead && !open.some((e) => e.tag === 'title')) inHead = false;
+    for (const e of caps()) e.cap.text += glue(e.cap.text, t) + t;
+    if (counts()) {
+      const g = glue(text, t);
+      text += g + t;
+      offset += g.length + t.length;
+    }
+    soft = false;
   };
   const sep = () => {
-    for (const e of caps()) if (!e.cap.text.endsWith(' ')) e.cap.text += ' ';
+    soft = false;
+    for (const e of caps()) if (e.cap.text && !e.cap.text.endsWith(' ')) e.cap.text += ' ';
     if (counts() && text && !text.endsWith(' ')) { text += ' '; offset += 1; }
   };
 
@@ -123,6 +162,7 @@ export function parseHtml(html) {
     const attrs = closing ? {} : parseAttrs(m[2]);
 
     if (!closing && RAW_TEXT.has(tag) && !full.endsWith('/>')) {
+      if (HARD_RAW.has(tag)) sep();
       const endRe = new RegExp(`</${tag}\\s*>`, 'ig');
       endRe.lastIndex = last;
       const end = endRe.exec(src);
@@ -149,7 +189,8 @@ export function parseHtml(html) {
       continue;
     }
 
-    if (!INLINE.has(tag)) sep();
+    if (!closing && inHead && !HEAD_TAGS.has(tag)) inHead = false;
+    if (JOIN.has(tag)) { /* in-word markup: no boundary */ } else if (SOFT.has(tag)) soft = true; else sep();
 
     if (closing) {
       if (tag === 'head') inHead = false;
@@ -292,7 +333,7 @@ export function parseHtml(html) {
   }
 
   doc.navUnique = new Set(doc.navHrefs).size;
-  doc.text = unspace(text.replace(/\s+/g, ' ').trim());
+  doc.text = unspace(resolveSoft(text.replace(/\s+/g, ' ').trim()));
   doc.textLength = offset;
   return doc;
 }

@@ -45,6 +45,35 @@ test('Arabic copy counts as words (no thin-page or one-word-headline false posit
   assert.ok(!ids(r).includes('PL-X07'));
 });
 
+test('inline tags do not glue separate words together', () => {
+  const text = (h) => parseHtml(`<body>${h}</body>`).text;
+  assert.equal(text('<p><b>Free trial</b><b>No card needed</b></p>'), 'Free trial No card needed');
+  assert.equal(text('<p><strong>4.9</strong><em>Google rating</em></p>'), '4.9 Google rating');
+  assert.equal(text('<p>From<strong>AED 99</strong><small>/month</small></p>'), 'From AED 99/month');
+  assert.equal(text('<h1>Learn<svg><path/></svg>Robotics</h1>'), 'Learn Robotics');
+  assert.equal(text('<a class="btn"><span>Book</span><span>now</span></a>'), 'Book now');
+  assert.equal(text('<h1><span>Build what comes next.</span><span>Robots.</span><span>Games.</span></h1>'), 'Build what comes next. Robots. Games.');
+});
+
+test('in-word markup and punctuation stay joined', () => {
+  const text = (h) => parseHtml(`<body>${h}</body>`).text;
+  assert.equal(text('<p>Our 1<sup>st</sup> class, H<sub>2</sub>O and super<wbr>long words</p>'), 'Our 1st class, H2O and superlong words');
+  assert.equal(text('<p>Read the <a href="/x">guide</a>.</p>'), 'Read the guide.');
+  assert.equal(text('<p><strong>$</strong>99 or <b>1,200</b>+ students</p>'), '$99 or 1,200+ students');
+  assert.equal(parseHtml('<h1><b>A</b><b>t</b><b>h</b><b>u</b><b>l</b> builds</h1>').headings[0].text, 'Athul builds');
+  const letters = (w) => [...w].map((ch) => `<span class="lt">${ch}</span>`).join('');
+  assert.equal(parseHtml(`<h1>${letters('Athul')} ${letters('Iyju')}<br><em>${letters('Jacob')}</em></h1>`).headings[0].text, 'Athul Iyju Jacob');
+  assert.equal(parseHtml(`<h1>${letters('Learn')} ${letters('to')} ${letters('code')}</h1>`).headings[0].text, 'Learn to code');
+});
+
+test('fragments without <body> are read as page copy', () => {
+  const doc = parseHtml('<style>.x{}</style><section><h1>Book a free robotics class</h1><p>Hands-on, ages 8 to 14.</p><a class="btn" href="#book">Book my seat</a></section>');
+  assert.equal(doc.headings[0].text, 'Book a free robotics class');
+  assert.match(doc.text, /^Book a free robotics class Hands-on/);
+  const r = audit('Leading text first, then <b>bold</b> copy');
+  assert.match(r.facts.foldText, /^Leading text first, then bold copy/);
+});
+
 // Rule fixes -----------------------------------------------------------
 test('"cheap" and "amplitude" in scripts are not analytics', () => {
   const r = audit(page('<p>x</p>', '<script>var cheapest=1; var amplitude=2;</script>'));
