@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The license is now Apache 2.0 instead of MIT, with a NOTICE file that credits Athul Iyju Jacob. Versions already released stay under MIT.
 - Published on npm as `@aijacob/pagelift` (the plain `pagelift` name belongs to another npm user). Run it with `npx @aijacob/pagelift` and import from `@aijacob/pagelift`; the `pagelift` command is unchanged.
 
 ## 1.1.1 (2026-12-11)

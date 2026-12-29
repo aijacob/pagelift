@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/aijacob/pagelift/actions/workflows/ci.yml"><img src="https://github.com/aijacob/pagelift/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
   <a href="https://github.com/marketplace/actions/pagelift-cro-audit"><img src="https://img.shields.io/badge/marketplace-pagelift-1E9E57?logo=github" alt="GitHub Marketplace"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1E9E57.svg" alt="license: MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache_2.0-1E9E57.svg" alt="license: Apache 2.0"></a>
   <img src="https://img.shields.io/badge/dependencies-0-1E9E57.svg" alt="dependencies: 0">
   <img src="https://img.shields.io/badge/node-%3E%3D18-101613.svg" alt="node >= 18">
 </p>
@@ -225,6 +225,12 @@ Rules live in [`src/rules.js`](src/rules.js). Each one is a plain function retur
 
 ## License
 
-MIT © [Athul Iyju Jacob](https://athuliyjujacob.com)
+Apache 2.0 © [Athul Iyju Jacob](https://athuliyjujacob.com)
+
+**Using pagelift in your own project?** If you share it or something built on it, keep the [NOTICE](https://github.com/aijacob/pagelift/blob/main/NOTICE) file with it, as the license asks. A visible credit is optional and always welcome:
+
+```md
+[![Made with pagelift](https://img.shields.io/badge/made_with-pagelift-1E9E57)](https://github.com/aijacob/pagelift)
+```
 
 <p align="center"><img src="assets/logo.svg" alt="pagelift logo" width="56"></p>
